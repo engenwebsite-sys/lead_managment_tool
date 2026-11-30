@@ -12,6 +12,7 @@ import { getFollowUps, getFollowUpsPage, createFollowUp, updateFollowUp, deleteF
 import { formatFollowUpDate } from "../lib/followUps";
 import { divisionLabel, divisions } from "../data/crm";
 import { activityChanges } from "../lib/activity";
+import { leadAccessFor } from "../lib/permissions";
 
 function Evidence({ entries = [], newestFirst = false }) {
   const ordered = newestFirst ? entries : [...entries].reverse();
@@ -61,7 +62,7 @@ export default function LeadDetails({ lead: initial, user, canEdit, canDelete, s
   }, [initial.id, initial.deletedAt]);
   const editTasks = admin || user.canEditFollowUps === true;
   const deleteTasks = admin || user.canDeleteFollowUps === true;
-  const canSchedule = !archived && (admin || lead.assigneeUserId === user.id || tasks.rows.some((item) => !item.deletedAt));
+  const canSchedule = !archived && (admin || (user.canCreateFollowUps === true && Object.hasOwn(leadAccessFor(user), lead.division)));
   function changed() { setRevision((value) => value + 1); onChanged?.(); }
   async function saveAction(record, next) {
     if (record.version) await updateFollowUp(record, next); else await createFollowUp(record);

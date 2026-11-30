@@ -35,3 +35,15 @@ test("malformed directory responses are rejected", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ users: [] })));
   await assert.rejects(getUsers(), /invalid response/);
 });
+
+test("Staff action creation grants are sent independently and excluded from Admin payloads", async (t) => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => { bodies.push(JSON.parse(options.body)); return new Response(JSON.stringify({ id: "staff" })); });
+  await createUser({ name: "Staff", email: "staff@example.test", password: "Qa8chars", canCreateFollowUps: true, canEditFollowUps: false, canDeleteFollowUps: false });
+  assert.equal(bodies[0].canCreateFollowUps, true);
+  assert.equal(bodies[0].canEditFollowUps, false);
+  await updateUser({ id: "staff", role: "Staff", version: 2 }, { canCreateFollowUps: false });
+  assert.deepEqual(bodies[1], { expectedVersion: 2, canCreateFollowUps: false });
+  await updateUser({ id: "staff", role: "Staff", version: 3 }, { role: "Admin", canCreateFollowUps: true });
+  assert.equal("canCreateFollowUps" in bodies[2], false);
+});

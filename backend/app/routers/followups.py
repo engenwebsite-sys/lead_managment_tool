@@ -160,12 +160,15 @@ def update_follow_up(follow_up_id: str, data: FollowUpUpdate, db: Session = Depe
             item.completion_notes = data.completion_notes
             message = f"Completed · {data.outcome}. {data.completion_notes}"
             if data.next_due_at is not None:
+                require_follow_lead(db, db.get(Lead, item.lead_id))
                 due_at = utc(data.next_due_at)
                 if due_at <= at:
                     db.rollback()
                     raise HTTPException(status_code=422, detail="The next follow-up must be in the future")
-                next_item = FollowUp(lead_id=item.lead_id, purpose=item.purpose, type=item.type, assignee_user_id=item.assignee_user_id,
-                    due_at=due_at, assigned_to=item.assigned_to, priority=item.priority,
+                next_assignee = user.id if user is not None and user.role == "Staff" else item.assignee_user_id
+                next_name = user.name if user is not None and user.role == "Staff" else item.assigned_to
+                next_item = FollowUp(lead_id=item.lead_id, purpose=item.purpose, type=item.type, assignee_user_id=next_assignee,
+                    due_at=due_at, assigned_to=next_name, priority=item.priority,
                     reminder_minutes=item.reminder_minutes, notes="",
                     history=[event(f"Scheduled next follow-up for {due_at.isoformat()}.", at)])
                 db.add(next_item)

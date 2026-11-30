@@ -37,6 +37,7 @@ export default function FollowUps({ now, onChanged }) {
   const { user } = useSettings();
   const canEdit = user.role === "Admin" || user.canEditFollowUps === true;
   const canDelete = user.role === "Admin" || user.canDeleteFollowUps === true;
+  const canCreate = user.role === "Admin" || user.canCreateFollowUps === true;
   const divisions = viewLeadDivisions(user);
   const [tab, setTab] = useState("All");
   const [search, setSearch] = useState("");
@@ -92,7 +93,7 @@ export default function FollowUps({ now, onChanged }) {
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-4">
       <p className="max-w-xl text-xs leading-6 text-slate-700">Plan the next conversation. Track pending actions and completed work.<br />All times are IST.</p>
-      <Button disabled={!divisions.length || loading || Boolean(storageError)} onClick={() => setEditor({ mode: "schedule" })}><Plus size={17} />Add action</Button>
+      {canCreate && <Button disabled={!divisions.length || loading || Boolean(storageError)} onClick={() => setEditor({ mode: "schedule" })}><Plus size={17} />Add action</Button>}
     </div>
 
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -15,6 +15,7 @@ function Field({ label, children, wide = false }) {
 
 export default function FollowUpEditor({ mode, record, canEditDetails, onSave, onClose }) {
   const { user } = useSettings();
+  const canCreate = user.role === "Admin" || user.canCreateFollowUps === true;
   const completing = mode === "complete";
   const rescheduling = mode === "reschedule";
   const editing = mode === "edit";
@@ -69,6 +70,7 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
           completionNotes: form.notes.trim(), history: [...record.history,
             history(`Completed · ${form.outcome}. ${form.notes.trim()}`)] };
         if (form.nextAt) {
+          if (!canCreate) throw new Error("Your administrator has not enabled adding actions.");
           const dueAt = fromIST(form.nextAt);
           if (Date.parse(dueAt) <= Date.now()) throw new Error("The next follow-up must be in the future.");
           next = { ...record, id: crypto.randomUUID(), dueAt, status: "Pending", createdAt: at,
@@ -117,9 +119,9 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
           <Field label="Call / meeting outcome">
             <select className={inputClass} {...bind("outcome")}>{["Connected", "No answer", "Requested callback", "Not interested"].map((value) => <option key={value}>{value}</option>)}</select>
           </Field>
-          <Field label="Next action — optional">
+          {canCreate && <Field label="Next action — optional">
             <input type="datetime-local" className={inputClass} {...bind("nextAt")} />
-          </Field>
+          </Field>}
           <Field label="Discussion notes *" wide>
             <textarea required rows={4} maxLength={2000} className={`${inputClass} resize-y`} {...bind("notes")} />
           </Field>

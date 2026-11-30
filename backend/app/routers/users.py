@@ -10,7 +10,7 @@ from app.models.user import AuthSession, User, UserAuditEvent
 from app.schemas.user import ManagedUser, UserCreate, UserDirectory, UserUpdate
 
 router = APIRouter(prefix="/api/users", tags=["Users & access"])
-FOLLOW_UP_PERMISSIONS = ("can_edit_follow_ups", "can_delete_follow_ups")
+FOLLOW_UP_PERMISSIONS = ("can_create_follow_ups", "can_edit_follow_ups", "can_delete_follow_ups")
 
 
 def require_owner(user: User = Depends(get_current_user)):
@@ -23,7 +23,8 @@ def snapshot(user):
     return {"name": user.name, "email": user.email, "role": user.role, "isActive": user.is_active,
             "leadDivision": user.lead_division, "canCreateLeads": user.can_create_leads,
             "leadAccess": user.lead_access, "leadActions": user.lead_actions, "canEditFollowUps": user.can_edit_follow_ups,
-            "canDeleteFollowUps": user.can_delete_follow_ups, "version": user.version}
+            "canDeleteFollowUps": user.can_delete_follow_ups, "canCreateFollowUps": user.can_create_follow_ups,
+            "version": user.version}
 
 
 def validate_lead_access(role, division, can_create):

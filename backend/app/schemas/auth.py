@@ -50,6 +50,7 @@ class VerifyRecoveryOtpRequest(BaseModel):
 
 
 class UserResponse(ApiModel):
+    can_create_follow_ups: bool = Field(default=False, alias="canCreateFollowUps")
     lead_actions: dict[Division, list[Literal["edit", "delete"]]] = Field(default_factory=dict, alias="leadActions")
     can_edit_follow_ups: bool = Field(default=False, alias="canEditFollowUps")
     can_delete_follow_ups: bool = Field(default=False, alias="canDeleteFollowUps")

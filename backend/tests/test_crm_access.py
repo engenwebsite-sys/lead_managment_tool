@@ -25,7 +25,8 @@ class CrmAccessTests(unittest.TestCase):
         self.accounts = [User(email=f"access{number}@example.test", name="Same Name" if number > 1 else f"Admin {number}",
                               role="Admin" if number < 2 else "Staff", quotation_access=number > 1, is_owner=number == 0,
                               admin_slot=number + 1 if number < 2 else None, password_hash=test_password_hash(),
-                              lead_division={2: "MMC", 3: "ENGEN"}.get(number), can_create_leads=(number == 2)) for number in range(4)]
+                              lead_division={2: "MMC", 3: "ENGEN"}.get(number), can_create_leads=(number == 2),
+                              can_create_follow_ups=(number == 2)) for number in range(4)]
         self.db.add(RolePermissions(role="Staff", quotations=True))
         self.db.add_all(self.accounts)
         self.db.commit()
@@ -194,6 +195,87 @@ class CrmAccessTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/follow-ups/{task['id']}", headers=self.headers[2]).status_code, 200)
         self.assertEqual(self.client.get(f"/api/follow-ups/{task['id']}", headers=self.headers[3]).status_code, 404)
         self.assertEqual(self.client.post("/api/follow-ups", headers=self.headers[2], json={"leadId": lead["id"], "purpose": "Call", "dueAt": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()}).status_code, 201)
+
+    def test_owner_can_grant_action_creation_for_all_visible_old_leads(self):
+        from app.models.lead import Lead
+        from app.models.user import UserAuditEvent
+        old_admin = self.lead("Old Admin-owned lead")
+        unassigned = self.lead("Old unassigned lead")
+        self.db.get(Lead, unassigned["id"]).assignee_user_id = None
+        self.db.commit()
+        due = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        old_action = self.client.post("/api/follow-ups", json={"leadId": old_admin["id"], "purpose": "Existing Admin action", "dueAt": due}).json()
+        created = self.client.post("/api/users", json={"name": "Action Staff", "email": "actions@example.test", "password": TEST_PASSWORD, "leadAccess": {"MMC": False}})
+        self.assertEqual(created.status_code, 201, created.text)
+        account = created.json()
+        self.assertFalse(account["canCreateFollowUps"])
+        def login():
+            result = self.client.post("/api/auth/login", json={"email": account["email"], "password": TEST_PASSWORD})
+            self.assertEqual(result.status_code, 200, result.text)
+            return {"Authorization": "Bearer " + result.json()["accessToken"]}
+        headers = login()
+        for lead in (old_admin, unassigned):
+            self.assertEqual(self.client.post("/api/follow-ups", headers=headers, json={"leadId": lead["id"], "purpose": "Denied", "dueAt": due}).status_code, 403)
+        granted = self.client.put(f"/api/users/{account['id']}", json={"expectedVersion": 1, "canCreateFollowUps": True})
+        self.assertEqual(granted.status_code, 200, granted.text)
+        self.assertEqual(self.client.get("/api/auth/me", headers=headers).status_code, 401)
+        headers = login()
+        self.assertTrue(self.client.get("/api/auth/me", headers=headers).json()["canCreateFollowUps"])
+        self.assertEqual(self.client.post("/api/leads", headers=headers, json={"customer": "Still view only", "division": "MMC", "description": "Denied"}).status_code, 403)
+        new_tasks = []
+        for lead in (old_admin, unassigned):
+            result = self.client.post("/api/follow-ups", headers=headers, json={"leadId": lead["id"], "purpose": "New staff action", "dueAt": due, "assignedTo": "Forged label"})
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertEqual(result.json()["assigneeUserId"], account["id"])
+            self.assertEqual(result.json()["assignedTo"], account["name"])
+            new_tasks.append(result.json())
+        self.assertEqual({row["id"] for row in self.client.get("/api/follow-ups", headers=headers).json()}, {row["id"] for row in new_tasks})
+        self.assertEqual(self.client.get(f"/api/follow-ups/{old_action['id']}", headers=headers).status_code, 404)
+        self.assertEqual(self.client.put(f"/api/users/{account['id']}", headers=headers, json={"expectedVersion": 2, "canCreateFollowUps": True}).status_code, 403)
+        forged = self.client.post("/api/follow-ups", headers=headers, json={"leadId": old_admin["id"], "purpose": "Forged assignee", "dueAt": due, "assigneeUserId": self.accounts[2].id})
+        self.assertEqual(forged.status_code, 403)
+        other_division = self.client.post("/api/leads", json={"customer": "Other division", "division": "ENGEN", "description": "Hidden"}).json()
+        self.assertEqual(self.client.post("/api/follow-ups", headers=headers, json={"leadId": other_division["id"], "purpose": "Denied", "dueAt": due}).status_code, 404)
+        self.assertEqual(self.client.delete(f"/api/leads/{unassigned['id']}?expectedVersion=1").status_code, 204)
+        self.assertEqual(self.client.post("/api/follow-ups", headers=headers, json={"leadId": unassigned["id"], "purpose": "Archived", "dueAt": due}).status_code, 404)
+        audit = self.db.scalars(select(UserAuditEvent).where(UserAuditEvent.target_id == account["id"])).all()
+        self.assertTrue(any(event.changes.get("after", {}).get("canCreateFollowUps") is True for event in audit))
+
+    def test_action_creation_revocation_keeps_existing_actions_and_blocks_next_action_bypass(self):
+        from app.models.follow_up import FollowUp
+        lead = self.lead()
+        self.assign("leads", lead)
+        due = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        task = self.client.post("/api/follow-ups", headers=self.headers[2], json={"leadId": lead["id"], "purpose": "Staff action", "dueAt": due}).json()
+        account_path = f"/api/users/{self.accounts[2].id}"
+        revoked = self.client.put(account_path, json={"expectedVersion": 1, "canCreateFollowUps": False, "canEditFollowUps": True})
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        self.assertEqual(self.client.get("/api/auth/me", headers=self.headers[2]).status_code, 401)
+        login = self.client.post("/api/auth/login", json={"email": self.accounts[2].email, "password": TEST_PASSWORD})
+        headers = {"Authorization": "Bearer " + login.json()["accessToken"]}
+        self.assertEqual(self.client.get(f"/api/follow-ups/{task['id']}", headers=headers).status_code, 200)
+        self.assertEqual(self.client.post("/api/follow-ups", headers=headers, json={"leadId": lead["id"], "purpose": "Blocked", "dueAt": due}).status_code, 403)
+        self.assertEqual(self.client.put(f"/api/follow-ups/{task['id']}", headers=headers, json={"expectedVersion": 1, "notes": "Editing still allowed"}).status_code, 200)
+        completing = {"expectedVersion": 2, "status": "Completed", "outcome": "Connected", "completionNotes": "Finished"}
+        bypass = self.client.put(f"/api/follow-ups/{task['id']}", headers=headers, json={**completing, "nextDueAt": due})
+        self.assertEqual(bypass.status_code, 403, bypass.text)
+        self.assertEqual(self.db.get(FollowUp, task["id"]).status, "Pending")
+        completed = self.client.put(f"/api/follow-ups/{task['id']}", headers=headers, json=completing)
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(len(self.client.get("/api/follow-ups", headers=headers).json()), 1)
+        self.assertEqual(self.client.post("/api/users", json={"name": "Invalid Admin", "email": "invalid-admin@example.test", "password": TEST_PASSWORD, "role": "Admin", "canCreateFollowUps": True}).status_code, 422)
+
+    def test_staff_next_action_is_self_assigned_without_changing_legacy_assignment(self):
+        from app.models.follow_up import FollowUp
+        lead = self.lead()
+        self.assign("leads", lead)
+        due = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+        legacy = self.client.post("/api/follow-ups", json={"leadId": lead["id"], "purpose": "Legacy action", "dueAt": due}).json()
+        self.assertIsNone(legacy["assigneeUserId"])
+        completed = self.client.put(f"/api/follow-ups/{legacy['id']}", headers=self.headers[2], json={"expectedVersion": 1, "status": "Completed", "outcome": "Connected", "completionNotes": "Completed legacy action", "nextDueAt": due})
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(completed.json()["nextFollowUp"]["assigneeUserId"], self.accounts[2].id)
+        self.assertIsNone(self.db.get(FollowUp, legacy["id"]).assignee_user_id)
 
     def test_parallel_opportunity_actions_have_independent_scoped_assignees(self):
         self.accounts[3].lead_division_access = {"MMC": False}

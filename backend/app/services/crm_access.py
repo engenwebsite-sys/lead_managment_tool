@@ -117,10 +117,8 @@ def require_follow_lead(db, lead):
     if user is not None and user.role == "Staff":
         if lead.division not in user.lead_access:
             raise HTTPException(404, "Lead not found")
-        if lead.assignee_user_id != user.id and db.scalar(select(FollowUp.id).where(
-            FollowUp.lead_id == lead.id, FollowUp.assignee_user_id == user.id,
-            FollowUp.deleted_at.is_(None)).limit(1)) is None:
-            raise HTTPException(404, "Lead not found")
+        if not user.can_create_follow_ups:
+            raise HTTPException(403, "Your administrator has not enabled adding actions")
     return lead
 
 
