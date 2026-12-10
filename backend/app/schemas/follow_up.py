@@ -10,6 +10,7 @@ Outcome = Literal["Connected", "No answer", "Requested callback", "Not intereste
 
 
 class FollowUpCreate(ApiModel):
+    assignee_member_id: str | None = Field(default=None, alias="assigneeMemberId", min_length=1, max_length=36)
     assignee_user_id: str | None = Field(default=None, alias="assigneeUserId", min_length=1, max_length=36)
     lead_id: str = Field(alias="leadId", min_length=1, max_length=36)
     purpose: str = Field(min_length=1, max_length=200)
@@ -22,6 +23,7 @@ class FollowUpCreate(ApiModel):
 
 
 class FollowUpUpdate(UpdateModel):
+    assignee_member_id: str | None = Field(default=None, alias="assigneeMemberId", min_length=1, max_length=36)
     assignee_user_id: str | None = Field(default=None, alias="assigneeUserId", min_length=1, max_length=36)
     completed_at: AwareDatetime | None = Field(default=None, alias="completedAt")
     purpose: str | None = Field(default=None, min_length=1, max_length=200)
@@ -40,6 +42,8 @@ class FollowUpUpdate(UpdateModel):
 
 
 class FollowUpResponse(ApiModel):
+    assignee_member_id: str | None = Field(default=None, alias="assigneeMemberId")
+    created_by_user_id: str | None = Field(default=None, alias="createdByUserId")
     assignee_user_id: str | None = Field(default=None, alias="assigneeUserId")
     opportunity_name: str = Field(default="", alias="opportunityName")
     deleted_at: datetime | None = Field(default=None, alias="deletedAt")

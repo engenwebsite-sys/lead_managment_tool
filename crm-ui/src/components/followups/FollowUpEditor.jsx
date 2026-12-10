@@ -29,7 +29,7 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
     assignedTo: record?.assignedTo || readStaff()[0], priority: record?.priority || runtimeSettings().leads.defaultPriority,
     reminderMinutes: String(record?.reminderMinutes ?? runtimeSettings().notifications.reminderBefore), notes: completing ? "" : record?.notes || "",
     outcome: record?.outcome || "Connected", nextAt: "", reason: "",
-    assigneeUserId: record?.assigneeUserId || "",
+    assignmentKey: record?.assigneeMemberId ? `member:${record.assigneeMemberId}` : record?.assigneeUserId || "",
     completionNotes: record?.completionNotes || "", completedAt: istInput(record?.completedAt || Date.now()),
   }));
   const [error, setError] = useState("");
@@ -39,13 +39,13 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
   const [assignmentOptions, setAssignmentOptions] = useState(null);
   const [assignmentError, setAssignmentError] = useState("");
   useEffect(() => {
-    if (!form.leadId || user.role !== "Admin" || completing) return;
+    if (!form.leadId || completing || detailsLocked) return;
     const controller = new AbortController();
     getActionAssignees(form.leadId, controller.signal).then((items) => {
       if (!controller.signal.aborted) { setAssignmentOptions({ leadId: form.leadId, items }); setAssignmentError(""); }
     }).catch((error) => { if (!controller.signal.aborted) setAssignmentError(error.message); });
     return () => controller.abort();
-  }, [form.leadId, user.role, completing]);
+  }, [form.leadId, completing, detailsLocked]);
   const assignees = assignmentOptions?.leadId === form.leadId ? assignmentOptions.items : [];
   const scheduleChanging = Boolean(record && form.dueAt !== istInput(record.dueAt));
   const reasonRequired = rescheduling || (editing && !correcting && scheduleChanging);
@@ -93,7 +93,12 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
           history: [...(record?.history || []), history(rescheduling
             ? `Rescheduled from ${formatFollowUpDate(record.dueAt)} to ${formatFollowUpDate(dueAt)}. Reason: ${form.reason.trim()}`
             : `Scheduled ${form.type.toLowerCase()} for ${formatFollowUpDate(dueAt)}.`)] };
-        if (!detailsLocked && user.role === "Admin" && form.assigneeUserId) updated.assigneeUserId = form.assigneeUserId;
+        const originalKey = record?.assigneeMemberId ? `member:${record.assigneeMemberId}` : record?.assigneeUserId || "";
+        if (!detailsLocked && form.assignmentKey !== originalKey) {
+          updated.assignmentChanged = true;
+          updated.assigneeMemberId = form.assignmentKey.startsWith("member:") ? form.assignmentKey.slice(7) : null;
+          updated.assigneeUserId = form.assignmentKey && !form.assignmentKey.startsWith("member:") ? form.assignmentKey : null;
+        }
         if (correcting) {
           updated.correctingCompleted = true;
           updated.outcome = form.outcome;
@@ -128,7 +133,7 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
           <p className="text-xs text-slate-700 sm:col-span-2">Completing this task does not change the lead's Won / Lost status.</p>
         </> : <>
           <div className="min-w-0 space-y-2 sm:col-span-2"><span className="block text-xs font-semibold text-slate-800">Customer / linked lead *</span>
-            <RecordPicker kind="lead" value={form.leadId} name={lead?.opportunityName || record?.opportunityName || lead?.customer || record?.customer} disabled={Boolean(record)} onChange={(item) => { setLead(item); setForm((current) => ({ ...current, leadId: item.id, assigneeUserId: "" })); }} />
+            <RecordPicker kind="lead" value={form.leadId} name={lead?.opportunityName || record?.opportunityName || lead?.customer || record?.customer} disabled={Boolean(record)} onChange={(item) => { setLead(item); setForm((current) => ({ ...current, leadId: item.id, assignmentKey: "" })); }} />
           </div>
           <div className="rounded-xl border border-teal-100 bg-teal-50 p-4 text-xs leading-6 sm:col-span-2">
             <strong className="text-teal-950">Referred by: {lead?.referredBy?.name || record?.referredBy?.name || "Not specified"}</strong>
@@ -138,11 +143,11 @@ export default function FollowUpEditor({ mode, record, canEditDetails, onSave, o
           <Field label="Action type"><select disabled={detailsLocked} className={inputClass} {...bind("type")}>{["Call", "Email", "Meeting", "Other"].map((value) => <option key={value}>{value}</option>)}</select></Field>
           <Field label="Date & time *"><input required type="datetime-local" className={inputClass} {...bind("dueAt")} /></Field>
           <Field label="Assigned to">
-            {user.role === "Admin" ? <select aria-label="Assigned to" disabled={detailsLocked || !form.leadId} className={inputClass} {...bind("assigneeUserId")}>
-              <option value="">{record?.assignedTo ? `Current: ${record.assignedTo}` : "Lead owner"}</option>
-              {form.assigneeUserId && !assignees.some((item) => item.id === form.assigneeUserId) && <option value={form.assigneeUserId}>{record?.assignedTo || "Current assignee"}</option>}
-              {assignees.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select> : <span className={inputClass}>{record?.assignedTo || user.name}</span>}
+            <select aria-label="Assigned to" disabled={detailsLocked || !form.leadId} className={inputClass} {...bind("assignmentKey")}>
+              <option value="">{user.role === "Admin" ? record?.assignedTo && !form.assignmentKey ? `Current: ${record.assignedTo}` : "Lead owner" : `Me: ${user.name}`}</option>
+              {form.assignmentKey && !assignees.some((item) => item.id === form.assignmentKey) && <option value={form.assignmentKey}>{record?.assignedTo || "Current assignee"}</option>}
+              {assignees.map((item) => <option key={item.id} value={item.id}>{item.name}{item.kind === "Team member" ? " (team member)" : ""}</option>)}
+            </select>
           </Field>
           {assignmentError && <p role="alert" className="text-xs text-rose-800 sm:col-span-2">Could not load assignment options: {assignmentError}</p>}
           <Field label="Priority"><select disabled={detailsLocked} className={inputClass} {...bind("priority")}>{["High", "Medium", "Low"].map((value) => <option key={value}>{value}</option>)}</select></Field>

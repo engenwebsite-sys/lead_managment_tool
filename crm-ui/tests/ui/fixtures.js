@@ -37,6 +37,9 @@ export async function mockCrm(page, preferences = {}, activeUser = owner) {
     else if (path === `/api/quotations/${quote.id}`) data = quote;
     else if (path === "/api/permissions") data = { version: 1, roles: { Admin: { quotations: true, readOnly: true }, Staff: { quotations: false, readOnly: false } } };
     else if (path === "/api/users") data = { users: [owner, staff], canManageUsers: true, canManageQuotationAccess: true, adminCount: 1, adminLimit: 2, scope: "All users" };
+    else if (path === "/api/team-members/assignees") data = [owner, staff].map((user) => ({ id: user.id, name: user.name, kind: "Login account", divisions: ["MMC"], isActive: true }));
+    else if (path === "/api/follow-ups/assignees") data = [{ id: activeUser.id, name: activeUser.name, kind: "Login account", divisions: ["MMC"], isActive: true }];
+    else if (path === "/api/team-members") data = { items: [], total: 0, page: 1, pageSize: Number(url.searchParams.get("pageSize") || 100), pages: 1, hasMore: false };
     else if (path === "/api/access/assignments") data = { module: url.searchParams.get("module"), users: [owner, staff], hasMore: false, records: leads.map((lead) => ({ id: lead.id, label: lead.customer, assigneeUserId: null, version: 1 })) };
     else if (["/api/leads", "/api/customers", "/api/quotations", "/api/follow-ups"].includes(path)) {
       const records = path === "/api/leads" ? leads : path === "/api/customers" ? [customer] : path === "/api/quotations" ? [quote] : [followUp];

@@ -20,7 +20,7 @@ class UpdateModel(ApiModel):
     def reject_required_nulls(cls, value):
         if isinstance(value, dict):
             for key, item in value.items():
-                if item is None and key not in {"referredBy", "referred_by", "customerId", "customer_id"}:
+                if item is None and key not in {"referredBy", "referred_by", "customerId", "customer_id", "assigneeUserId", "assignee_user_id", "assigneeMemberId", "assignee_member_id"}:
                     raise ValueError(f"{key} cannot be null; omit it to leave it unchanged")
         return value
 

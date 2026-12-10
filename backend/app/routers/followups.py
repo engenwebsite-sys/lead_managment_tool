@@ -13,6 +13,7 @@ from app.services.crm_access import actor, get_crm_db, scoped, require_follow_le
 from app.services.crm_access import follow_assignee_name
 from app.services.activity import entry, snapshot
 from app.models.user import User
+from app.services.assignees import permitted_options
 from app.db.operations import database_operation
 from app.models.follow_up import FollowUp
 from app.models.lead import Lead
@@ -43,7 +44,7 @@ def response(item, db):
             payload[field] = utc(payload[field])
     payload.update(customer_id=lead.customer_id, customer=lead.customer, division=lead.division,
                    referred_by=lead.referred_by, lead_source=lead.lead_source, opportunity_name=lead.opportunity_name)
-    payload["assigned_to"] = follow_assignee_name(db, lead, item.assigned_to, item.assignee_user_id)
+    payload["assigned_to"] = follow_assignee_name(db, lead, item.assigned_to, item.assignee_user_id, item.assignee_member_id)
     return FollowUpResponse.model_validate(payload)
 
 
@@ -79,6 +80,8 @@ def create_follow_up(data: FollowUpCreate, db: Session = Depends(get_crm_db)):
         payload = data.model_dump(by_alias=False)
         assign_follow_up(db, lead, payload)
         payload["due_at"] = utc(data.due_at)
+        user = actor(db)
+        payload["created_by_user_id"] = user.id if user else None
         item = FollowUp(**payload, history=[entry(db, f"Scheduled {data.type.lower()} for {payload['due_at'].isoformat()}.", at=utc_now())])
         db.add(item)
         db.commit()
@@ -89,13 +92,8 @@ def create_follow_up(data: FollowUpCreate, db: Session = Depends(get_crm_db)):
 @router.get("/assignees")
 def assignees(leadId: str, db: Session = Depends(get_crm_db)):
     with database_operation(db):
-        lead = require_follow_lead(db, db.get(Lead, leadId))
-        user = actor(db)
-        if user is not None and user.role == "Staff":
-            return [{"id": user.id, "name": user.name}]
-        accounts = db.scalars(select(User).where(User.is_active.is_(True)).order_by(User.name, User.id)).all()
-        return [{"id": account.id, "name": account.name} for account in accounts
-                if account.role == "Admin" or lead.division in account.lead_access]
+        lead = require_follow_lead(db, db.get(Lead, leadId), require_creation=False)
+        return permitted_options(db, actor(db), lead.division)
 
 
 def list_items(db, *, view="All", filters=None):
@@ -138,7 +136,7 @@ def update_follow_up(follow_up_id: str, data: FollowUpUpdate, db: Session = Depe
         was_completed = item.status == "Completed"
         user = actor(db)
         updates = data.model_dump(exclude_unset=True, by_alias=False)
-        details = {"purpose", "type", "assigned_to", "assignee_user_id", "priority", "reminder_minutes", "notes"}
+        details = {"purpose", "type", "assigned_to", "assignee_user_id", "assignee_member_id", "priority", "reminder_minutes", "notes"}
         tracked = details | {"due_at", "status", "outcome", "completion_notes", "completed_at"}
         before = snapshot(item, tracked)
         if was_completed:
@@ -168,7 +166,8 @@ def update_follow_up(follow_up_id: str, data: FollowUpUpdate, db: Session = Depe
                 next_assignee = user.id if user is not None and user.role == "Staff" else item.assignee_user_id
                 next_name = user.name if user is not None and user.role == "Staff" else item.assigned_to
                 next_item = FollowUp(lead_id=item.lead_id, purpose=item.purpose, type=item.type, assignee_user_id=next_assignee,
-                    due_at=due_at, assigned_to=next_name, priority=item.priority,
+                    assignee_member_id=item.assignee_member_id if user is None or user.role == "Admin" else None,
+                    created_by_user_id=user.id if user else None, due_at=due_at, assigned_to=next_name, priority=item.priority,
                     reminder_minutes=item.reminder_minutes, notes="",
                     history=[event(f"Scheduled next follow-up for {due_at.isoformat()}.", at)])
                 db.add(next_item)
@@ -177,12 +176,14 @@ def update_follow_up(follow_up_id: str, data: FollowUpUpdate, db: Session = Depe
                 raise HTTPException(status_code=422, detail="Outcome and next-follow-up fields are only accepted when completing a task")
             if user is not None and user.role == "Staff":
                 updates.pop("assigned_to", None)
-                if not user.can_edit_follow_ups and any(updates[key] != getattr(item, key) for key in details & updates.keys()):
-                    raise HTTPException(403, "Your administrator has not enabled follow-up editing")
-            if "assignee_user_id" in updates:
+            if {"assignee_user_id", "assignee_member_id"} & updates.keys():
                 assign_follow_up(db, db.get(Lead, item.lead_id), updates, current=item)
             else:
                 updates.pop("assigned_to", None)
+            if user is not None and user.role == "Staff" and not user.can_edit_follow_ups and any(
+                updates[key] != getattr(item, key) for key in details & updates.keys()
+            ):
+                raise HTTPException(403, "Your administrator has not enabled follow-up editing")
             if not was_completed and data.due_at is not None and utc(data.due_at) != utc(item.due_at):
                 if not data.reschedule_reason or utc(data.due_at) <= at:
                     raise HTTPException(status_code=422, detail="Rescheduling requires a future time and a reason")

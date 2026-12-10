@@ -6,6 +6,7 @@ from app.models.customer import Customer
 from app.models.follow_up import FollowUp
 from app.models.quotation import Quotation
 from app.models.user import User
+from app.models.team_member import TeamMember
 from app.services.crm_access import actor, scoped
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -37,15 +38,17 @@ def collection_query(db, model, filters, at):
         if filters.unlinked:
             query = query.where(column.is_(None))
     if model is FollowUp:
-        query = query.join(Lead, Lead.id == FollowUp.lead_id).outerjoin(User, User.id == func.coalesce(FollowUp.assignee_user_id, Lead.assignee_user_id))
+        effective_user = case((FollowUp.assignee_member_id.is_not(None), TeamMember.linked_user_id), else_=func.coalesce(FollowUp.assignee_user_id, Lead.assignee_user_id))
+        assigned_name = case((FollowUp.assignee_member_id.is_not(None), FollowUp.assigned_to), else_=func.coalesce(User.name, FollowUp.assigned_to))
+        query = query.join(Lead, Lead.id == FollowUp.lead_id).outerjoin(TeamMember, TeamMember.id == FollowUp.assignee_member_id).outerjoin(User, User.id == effective_user)
         if filters.division:
             query = query.where(Lead.division == filters.division)
         if filters.assignee_user_id:
-            query = query.where(func.coalesce(FollowUp.assignee_user_id, Lead.assignee_user_id) == filters.assignee_user_id)
+            query = query.where(effective_user == filters.assignee_user_id)
         if filters.lead_id:
             query = query.where(FollowUp.lead_id == filters.lead_id)
         if filters.assigned_to:
-            query = query.where(func.coalesce(User.name, FollowUp.assigned_to) == filters.assigned_to)
+            query = query.where(assigned_name == filters.assigned_to)
         if filters.customer:
             query = query.where(func.lower(Lead.customer) == filters.customer.lower())
         if filters.status:
@@ -65,7 +68,7 @@ def collection_query(db, model, filters, at):
                 query = query.where(FollowUp.due_at < at)
             else:
                 query = query.where(FollowUp.due_at >= day_start + timedelta(days=1))
-        return search(query, filters.q, [Lead.customer, Lead.opportunity_name, Lead.referred_by, FollowUp.purpose, FollowUp.notes, func.coalesce(User.name, FollowUp.assigned_to)])
+        return search(query, filters.q, [Lead.customer, Lead.opportunity_name, Lead.referred_by, FollowUp.purpose, FollowUp.notes, assigned_name])
     if filters.assignee_user_id:
         query = query.where(model.assignee_user_id == filters.assignee_user_id)
     if filters.division:

@@ -8,6 +8,7 @@ import { defaultSettings } from "../lib/runtimeSettings";
 import { getSettings, saveSettings as persistSettings } from "../services/settingsApi";
 import CrmAssignments from "../components/settings/CrmAssignments";
 import UserManagement from "../components/settings/UserManagement";
+import TeamMembers from "../components/settings/TeamMembers";
 import {
     UserRound,
     Building2,
@@ -251,7 +252,7 @@ function SettingsEditor({ user, initialSettings, onSaved }) {
 
             {/* Settings content */}
             <div className="w-full min-w-0 space-y-4">
-            {tab === "users" ? <><UserManagement currentUser={user} />{user.role === "Admin" && <CrmAssignments />}</> : tab === "permissions" && user.role === "Admin" ? <RolePermissions /> : (
+            {tab === "users" ? <><UserManagement currentUser={user} />{user.role === "Admin" && <><TeamMembers currentUser={user} /><CrmAssignments /></>}</> : tab === "permissions" && user.role === "Admin" ? <RolePermissions /> : (
             <><Card className="overflow-hidden">
                 <form onSubmit={saveSettings}>
                     <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-xs leading-6 text-amber-950">

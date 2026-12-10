@@ -2,8 +2,8 @@ import { getCompleteList, getListPage, requireVersion } from "./paginationApi.js
 import { apiRequest } from "./apiClient.js";
 
 export function followUpPayload(record) {
-  const fields = ["leadId", "purpose", "type", "dueAt", "assignedTo", "assigneeUserId", "priority", "reminderMinutes", "notes"];
-  return Object.fromEntries(fields.filter((field) => record[field] !== undefined && (field !== "assigneeUserId" || Boolean(record[field]))).map((field) => [field, record[field]]));
+  const fields = ["leadId", "purpose", "type", "dueAt", "assignedTo", "assigneeUserId", "assigneeMemberId", "priority", "reminderMinutes", "notes"];
+  return Object.fromEntries(fields.filter((field) => record[field] !== undefined && (!["assigneeUserId", "assigneeMemberId"].includes(field) || record.assignmentChanged || Boolean(record[field]))).map((field) => [field, record[field]]));
 }
 
 export const getFollowUps = (filters) => getCompleteList("/api/follow-ups", filters);

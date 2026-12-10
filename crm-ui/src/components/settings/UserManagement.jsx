@@ -5,6 +5,7 @@ import { Avatar, Button, Card, CardHeading, EmptyState, IconButton } from "../ui
 import Modal from "../Modal";
 import { divisionLabel, divisions } from "../../data/crm";
 import { leadAccessFor } from "../../lib/permissions";
+import { getAssigneeDirectory } from "../../services/teamMembersApi";
 
 const fieldClass = "mt-1.5 block min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100";
 const divisionGrid = "grid grid-cols-[minmax(0,1fr)_repeat(4,2.5rem)] items-center sm:grid-cols-[minmax(0,1fr)_repeat(4,5rem)]";
@@ -16,12 +17,20 @@ function AccountForm({ account, adminCount, onSave, onClose }) {
     isActive: account?.isActive ?? true, password: "", confirmPassword: "",
     leadAccess: leadAccessFor(account), leadActions: account?.leadActions ?? {},
     canCreateFollowUps: account?.canCreateFollowUps === true,
+    actionAssignees: account?.actionAssignees || [],
     canEditFollowUps: account?.canEditFollowUps === true, canDeleteFollowUps: account?.canDeleteFollowUps === true,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
   const adminAvailable = adminCount < 2 || account?.role === "Admin";
+  const [assignees, setAssignees] = useState([]);
+  const [assigneeError, setAssigneeError] = useState("");
+  useEffect(() => {
+    let active = true;
+    getAssigneeDirectory().then((items) => { if (active) setAssignees(items); }).catch((err) => { if (active) setAssigneeError(err.message); });
+    return () => { active = false; };
+  }, []);
   function bind(key) { return { value: form[key], onChange: (event) => setForm((current) => ({ ...current, [key]: event.target.value })) }; }
   function setDivisionPermission(division, permission, checked) {
     setForm((current) => {
@@ -93,6 +102,14 @@ function AccountForm({ account, adminCount, onSave, onClose }) {
           </label>
         )}
         <p className="text-xs text-slate-600">Add actions applies to all leads in assigned divisions. Edit and Delete apply to actions this account can already access.</p>
+        <fieldset className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3"><legend className="px-1 text-xs font-semibold">Allowed action assignees</legend>
+          <p className="text-xs text-slate-600">This Staff account can always assign to itself. Select the additional names it may assign to; division access still applies.</p>
+          {assigneeError && <p role="alert" className="text-xs text-rose-800">{assigneeError}</p>}
+          {assignees.filter((item) => item.id !== account?.id).map((item) => <label key={item.id} className="flex min-h-9 items-start gap-2 text-xs leading-5">
+            <input type="checkbox" aria-label={`Allow assignment to ${item.name} (${item.kind})`} checked={form.actionAssignees.includes(item.id)} disabled={!item.isActive && !form.actionAssignees.includes(item.id)} className="mt-1 shrink-0 accent-teal-800" onChange={(event) => setForm((current) => ({ ...current, actionAssignees: event.target.checked ? [...current.actionAssignees, item.id] : current.actionAssignees.filter((id) => id !== item.id) }))} />
+            <span>{item.name} · {item.kind}{!item.isActive && " · Inactive"}<small className="block text-slate-600">{item.divisions.map(divisionLabel).join(", ")}</small></span>
+          </label>)}
+        </fieldset>
       </fieldset>}
       {!adminAvailable && <p className="text-xs leading-5 text-slate-600">Both Admin slots are used. New accounts can be Staff only until the second administrator is demoted.</p>}
       <div className="grid gap-4 sm:grid-cols-2"><label className="text-xs font-semibold text-slate-800">{account ? "New password (optional)" : "Password"}<input type="password" required={!account} minLength={8} maxLength={128} autoComplete="new-password" className={fieldClass} {...bind("password")} /></label><label className="text-xs font-semibold text-slate-800">Confirm password<input type="password" required={!account || Boolean(form.password)} minLength={8} maxLength={128} autoComplete="new-password" className={fieldClass} {...bind("confirmPassword")} /></label></div>

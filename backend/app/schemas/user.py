@@ -8,6 +8,7 @@ from app.schemas.common import Division
 
 
 class UserCreate(LoginRequest):
+    action_assignees: list[str] = Field(default_factory=list, alias="actionAssignees", max_length=250)
     can_create_follow_ups: bool = Field(default=False, alias="canCreateFollowUps")
     name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=8, max_length=128)
@@ -29,6 +30,7 @@ class UserCreate(LoginRequest):
 
 
 class UserUpdate(BaseModel):
+    action_assignees: list[str] = Field(default_factory=list, alias="actionAssignees", max_length=250)
     can_create_follow_ups: bool | None = Field(default=None, alias="canCreateFollowUps")
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
     expected_version: int = Field(alias="expectedVersion", ge=1)

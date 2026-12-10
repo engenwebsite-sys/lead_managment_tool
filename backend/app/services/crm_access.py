@@ -6,6 +6,7 @@ from app.db.database import get_db
 from app.models.lead import Lead
 from app.models.follow_up import FollowUp
 from app.models.user import User
+from app.models.team_member import TeamMember
 
 
 def get_crm_db(actor=Depends(get_current_user), db=Depends(get_db)):
@@ -43,8 +44,10 @@ def scoped(db, query, model):
         if model is FollowUp:
             leads = scoped(db, select(Lead.id), Lead)
             owned = leads.where(Lead.assignee_user_id == user.id)
+            linked_members = select(TeamMember.id).where(TeamMember.linked_user_id == user.id)
             return query.where(FollowUp.lead_id.in_(leads), or_(FollowUp.assignee_user_id == user.id,
-                and_(FollowUp.assignee_user_id.is_(None), FollowUp.lead_id.in_(owned))))
+                FollowUp.assignee_member_id.in_(linked_members), FollowUp.created_by_user_id == user.id,
+                and_(FollowUp.assignee_user_id.is_(None), FollowUp.assignee_member_id.is_(None), FollowUp.lead_id.in_(owned))))
         query = query.where(model.assignee_user_id == user.id)
         if model is Quotation:
             return query.where(Quotation.division.in_(divisions))
@@ -101,7 +104,9 @@ def enforce_follow_assignment(db, payload):
         payload["assigned_to"] = user.name
 
 
-def follow_assignee_name(db, lead, fallback, assignee_user_id=None):
+def follow_assignee_name(db, lead, fallback, assignee_user_id=None, assignee_member_id=None):
+    if assignee_member_id:
+        return fallback
     effective_id = assignee_user_id or lead.assignee_user_id
     if effective_id:
         user = db.get(User, effective_id)
@@ -110,35 +115,47 @@ def follow_assignee_name(db, lead, fallback, assignee_user_id=None):
     return fallback
 
 
-def require_follow_lead(db, lead):
+def require_follow_lead(db, lead, require_creation=True):
     user = actor(db)
     if lead is None or lead.deleted_at is not None:
         raise HTTPException(404, "Lead not found")
     if user is not None and user.role == "Staff":
         if lead.division not in user.lead_access:
             raise HTTPException(404, "Lead not found")
-        if not user.can_create_follow_ups:
+        if require_creation and not user.can_create_follow_ups:
             raise HTTPException(403, "Your administrator has not enabled adding actions")
     return lead
 
 
 def assign_follow_up(db, lead, payload, current=None):
-    """Only admins assign other accounts; IDs, never display names, grant access."""
+    """Assign by stable identity; Staff delegation requires explicit Owner grants."""
+    from app.services.assignees import permitted_options
     user = actor(db)
+    member_id = payload.get("assignee_member_id")
     requested = payload.get("assignee_user_id")
-    if user is not None and user.role == "Staff":
-        effective = (current.assignee_user_id or lead.assignee_user_id) if current else user.id
-        if requested is not None and requested != effective:
-            raise HTTPException(403, "Only administrators can reassign actions")
-        requested = effective
-    if requested is not None:
-        if current is not None and requested == current.assignee_user_id:
+    if member_id and requested:
+        raise HTTPException(422, "Choose one assignee")
+    if current is not None:
+        if "assignee_member_id" not in payload and requested:
+            member_id = None
+        elif "assignee_user_id" not in payload and member_id:
+            requested = None
+        if member_id == current.assignee_member_id and requested == current.assignee_user_id:
             payload["assigned_to"] = current.assigned_to
             return payload
-        account = db.scalar(select(User).where(User.id == requested).with_for_update())
-        if account is None or not account.is_active or (account.role == "Staff" and lead.division not in account.lead_access):
-            raise HTTPException(422, "Select an active account with access to this division")
-        payload.update(assignee_user_id=account.id, assigned_to=account.name)
-    elif current is None:
-        payload["assignee_user_id"] = None
+    if requested is None and member_id is None and user is not None and user.role == "Staff":
+        requested = user.id
+    key = "member:" + member_id if member_id else requested
+    if user is not None and user.role == "Staff":
+        if key != user.id and key not in (user.action_assignees or []):
+            raise HTTPException(403, "Your administrator has not allowed this assignee")
+    if key:
+        choice = next((item for item in permitted_options(db, user, lead.division) if item["id"] == key), None)
+        if choice is None:
+            raise HTTPException(422, "Select an active assignee with access to this division")
+        payload.update(assignee_user_id=requested, assignee_member_id=member_id, assigned_to=choice["name"])
+    else:
+        payload.update(assignee_user_id=None, assignee_member_id=None)
+        if current is not None:
+            payload["assigned_to"] = follow_assignee_name(db, lead, "Unassigned")
     return payload

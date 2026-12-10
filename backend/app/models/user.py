@@ -37,6 +37,7 @@ class User(Base):
     lead_actions: Mapped[dict[str, list[str]]] = mapped_column(JSON, default=dict, server_default="{}")
     can_edit_follow_ups: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     can_create_follow_ups: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    action_assignees: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     can_delete_follow_ups: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_owner: Mapped[bool] = mapped_column(Boolean, default=False)
