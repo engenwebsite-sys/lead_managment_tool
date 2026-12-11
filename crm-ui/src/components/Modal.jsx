@@ -2,11 +2,11 @@ import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "./ui";
 
-export default function Modal({ title, onClose, children }) {
+export default function Modal({ title, ariaLabel, onClose, children }) {
   const ref = useRef(null);
   const titleId = useId();
   useEffect(() => { if (!ref.current.open) ref.current.showModal(); }, []);
-  return <dialog ref={ref} aria-labelledby={titleId}
+  return <dialog ref={ref} aria-label={ariaLabel} aria-labelledby={ariaLabel ? undefined : titleId}
     className="m-auto max-h-[94dvh] w-[calc(100%-1rem)] max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm"
     onCancel={(event) => { event.preventDefault(); onClose(); }}
     onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>

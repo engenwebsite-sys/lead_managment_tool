@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Plus, CalendarDays } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
@@ -16,6 +16,8 @@ import Settings from "./pages/Settings";
 import Quotations from "./pages/Quotations";
 import FollowUps from "./pages/FollowUps";
 import Events from "./pages/Events";
+const ActiveProjects = lazy(() => import("./pages/ActiveProjects"));
+import { getProjectAvailability } from "./services/projectsApi";
 import useWorkspaceData from "./hooks/useWorkspaceData";
 import PageTransition from "./components/PageTransition";
 import { notificationAlerts } from "./lib/notificationAlerts";
@@ -33,6 +35,24 @@ export default function App(props) {
 function Workspace({ user, onLogout, signingOut }) {
   const canQuotes = canAccessQuotations(user);
   const isAdmin = user.role === "Admin";
+  const [projectAccess, setProjectAccess] = useState(null);
+  const canProjects = isAdmin || projectAccess?.userId === user.id && projectAccess.canView;
+  useEffect(() => {
+    if (isAdmin) return;
+    let controller;
+    const refresh = () => {
+      controller?.abort();
+      controller = new AbortController();
+      const request = controller;
+      getProjectAvailability(request.signal).then((result) => {
+        if (!request.signal.aborted) setProjectAccess({ userId: user.id, canView: result.canView === true });
+      }).catch(() => { if (!request.signal.aborted) setProjectAccess({ userId: user.id, canView: false }); });
+    };
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => { controller?.abort(); clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [isAdmin, user.id]);
   const leadAccess = leadAccessFor(user);
   const viewDivisions = viewLeadDivisions(user);
   const addDivisions = isAdmin ? divisions : viewDivisions.filter((name) => leadAccess[name] === true);
@@ -133,6 +153,7 @@ function Workspace({ user, onLogout, signingOut }) {
         page={page}
         divisionCaption={divisionCaption}
         canViewQuotations={canQuotes}
+        canViewProjects={canProjects}
         alwaysExpanded={preferences.workspace.sidebar === "Always expanded"}
         onNavigate={navigate}
         leadCount={data?.metrics?.leads.total ?? "…"}
@@ -236,6 +257,8 @@ function Workspace({ user, onLogout, signingOut }) {
             <FollowUps now={now} onChanged={changed} />
           ) : page === "Events" ? (
             <Events user={user} />
+          ) : page === "Active Projects" ? (
+            canProjects ? <Suspense fallback={<Card className="p-4 text-sm" ><p role="status">Loading projects...</p></Card>}><ActiveProjects user={user} /></Suspense> : <Card className="p-4 text-sm">No project access. Your administrator can share projects in your assigned divisions.</Card>
           ) : page === "Reports" ? (
             <Reports onNavigate={navigate} />
           ) : (

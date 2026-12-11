@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, Users, Building2, CalendarClock, CalendarDays, FileText, BarChart3, Settings, Layers3, ArrowUpRight, X } from "lucide-react";
+import { LayoutDashboard, Users, Building2, CalendarClock, CalendarDays, FileText, BarChart3, Settings, Layers3, ArrowUpRight, X, BriefcaseBusiness } from "lucide-react";
 
 const navigation = [
   { name: "Dashboard", icon: LayoutDashboard },
   { name: "Leads", icon: Users },
+  { name: "Active Projects", icon: BriefcaseBusiness },
   { name: "Customers", icon: Building2 },
   { name: "Actions", icon: CalendarClock },
   { name: "Events", icon: CalendarDays },
@@ -20,7 +21,7 @@ function NavItem({ name, icon: Icon, active, count, expanded, onClick }) {
   </button>;
 }
 
-export default function Sidebar({ page, divisionCaption, onNavigate, leadCount, open, onClose, alwaysExpanded = false, canViewQuotations = false }) {
+export default function Sidebar({ page, divisionCaption, onNavigate, leadCount, open, onClose, alwaysExpanded = false, canViewQuotations = false, canViewProjects = false }) {
   const ref = useRef(null);
   const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [hovered, setHovered] = useState(false);
@@ -86,7 +87,7 @@ export default function Sidebar({ page, divisionCaption, onNavigate, leadCount, 
           <small className="mt-0.5 block truncate text-[10px] text-slate-700">{divisionCaption}</small>
         </div>
       </div>
-      <nav className="space-y-1" aria-label="Main navigation">{navigation.filter(({ name }) => name !== "Quotations" || canViewQuotations).map(({ name, icon }) => <NavItem key={name} name={name} icon={icon} active={page === name} expanded={expanded} count={name === "Leads" ? leadCount : undefined} onClick={() => navigate(name)} />)}</nav>
+      <nav className="space-y-1" aria-label="Main navigation">{navigation.filter(({ name }) => (name !== "Quotations" || canViewQuotations) && (name !== "Active Projects" || canViewProjects)).map(({ name, icon }) => <NavItem key={name} name={name} icon={icon} active={page === name} expanded={expanded} count={name === "Leads" ? leadCount : undefined} onClick={() => navigate(name)} />)}</nav>
       <div className="mt-auto pt-5"><NavItem name="Settings" icon={Settings} active={page === "Settings"} expanded={expanded} onClick={() => navigate("Settings")} />
         <div aria-hidden={!expanded} className={`mt-3 whitespace-nowrap border-t border-slate-200 px-4 pt-3 transition-opacity duration-150 ${expanded ? "opacity-100" : "opacity-0"}`}><strong className="text-xs text-teal-950">Scaling Heights</strong><p className="mt-1 text-[10px] text-slate-700">ENGEN CRM · Team workspace</p></div>
       </div>

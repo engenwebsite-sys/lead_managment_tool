@@ -13,6 +13,7 @@ from app.core.security import get_current_user
 from app.routers.auth import router as auth_router
 from app.routers.users import router as users_router
 from app.routers.team_members import router as team_members_router
+from app.routers.projects import router as projects_router
 from app.routers.permissions import router as permissions_router
 from app.routers.settings import router as settings_router
 from app.routers.access import router as access_router
@@ -41,6 +42,7 @@ app = FastAPI(
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(team_members_router)
+app.include_router(projects_router)
 app.include_router(permissions_router)
 app.include_router(settings_router)
 app.include_router(access_router)
